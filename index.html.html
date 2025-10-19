@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bradavická nástěnka – Body</title>
+  <style>
+    :root{
+      --bg:#0e1420; --bg2:#131a2b; --panel:#f3f5f9; --card:#ffffff; --ink:#0b1220; --muted:#5b657a;
+      --gryf:#c2185b; --zmij:#0e8a66; --havr:#357ded; --mrzi:#f5c542;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial; background:linear-gradient(160deg,var(--bg) 0%, var(--bg2) 60%, #1b2336 100%); color:#fff}
+    header{padding:32px 16px 12px; text-align:center}
+    header h1{margin:0;font-size:clamp(28px,3.5vw,44px);letter-spacing:.3px}
+    header p{margin:.4rem 0 0;color:#cfd6e6}
+    .wrap{max-width:1200px;margin:0 auto;padding:16px}
+
+    /* Toolbar */
+    .toolbar{display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:center; background:#0f1730; border:1px solid #223; border-radius:14px; padding:10px 12px; box-shadow:0 8px 24px rgba(0,0,0,.25)}
+    .toolbar label{color:#d5def3; font-size:14px}
+    .toolbar input[type="number"], .toolbar input[type="text"]{background:#0c1428; color:#e9efff; border:1px solid #2c3a57; border-radius:10px; padding:8px 10px; width:92px}
+    .toolbar button{background:#ffffff; color:#0c1222; border:0; border-radius:12px; padding:8px 12px; cursor:pointer; font-weight:600}
+    .toolbar button.ghost{background:transparent; color:#e1e8ff; border:1px solid #2e3b5a}
+    .toolbar button.warn{background:#ffefd6;}
+
+    .board{background:var(--panel); border-radius:18px; padding:24px; box-shadow:0 12px 30px rgba(0,0,0,.25); margin-top:18px}
+    .grid{display:grid; gap:20px; grid-template-columns:repeat(4,1fr)}
+
+    @media (max-width:900px){ .grid{grid-template-columns:repeat(2,1fr)} }
+    @media (max-width:520px){ .grid{grid-template-columns:1fr} }
+
+    .house{background:var(--card); color:var(--ink); border-radius:18px; padding:16px; display:flex; flex-direction:column; align-items:center; gap:12px; box-shadow:0 8px 18px rgba(0,0,0,.10)}
+    .crest{width:72px; height:72px; border-radius:999px; display:grid; place-items:center; color:#111; font-weight:900; font-size:22px; box-shadow:inset 0 0 0 4px rgba(0,0,0,.08)}
+    .crest span{filter:drop-shadow(0 2px 2px rgba(0,0,0,.25))}
+
+    .thermo{width:90px; height:260px; background:#ecf0f6; border-radius:18px; position:relative; overflow:hidden; border:2px solid #d7deea}
+    .fill{position:absolute; bottom:0; left:0; right:0; height:0%; border-radius:16px 16px 0 0}
+
+    .points{font-size:18px; font-weight:800; color:#111}
+
+    .controls{display:flex; gap:8px; flex-wrap:wrap; justify-content:center}
+    .controls button{border:0; border-radius:10px; padding:8px 10px; cursor:pointer; font-weight:700; color:#111}
+
+    .meta{font-size:12px; color:#6a768f}
+    .footer{opacity:.9; text-align:center; padding:16px; font-size:13px}
+
+    /* Color helpers */
+    .gryf{background:var(--gryf)}
+    .zmij{background:var(--zmij)}
+    .havr{background:var(--havr)}
+    .mrzi{background:var(--mrzi)}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Bradavická nástěnka – body kolejí</h1>
+    <p>Rychlé přidávání bodů, ukládání do prohlížeče, export/import JSON. Klávesové zkratky: <strong>1–4</strong> vybere kolej, <strong>+</strong>/<strong>-</strong> ±1, <strong>Shift</strong> drž pro ±5.</p>
+  </header>
+
+  <div class="wrap">
+    <div class="toolbar" role="group" aria-label="Ovládání">
+      <label>Cíl (max body): <input id="goal" type="number" min="10" step="5" /></label>
+      <button class="ghost" id="reset">Vynulovat body</button>
+      <button class="ghost" id="shuffle">Změnit pořadí</button>
+      <button class="warn" id="exportBtn">Export JSON</button>
+      <label class="ghost">Import: <input id="importFile" type="file" accept="application/json" /></label>
+    </div>
+
+    <div class="board" id="board">
+      <div class="grid" id="grid"></div>
+    </div>
+
+    <div class="footer">Data se ukládají lokálně (LocalStorage). Tuto stránku stačí mít jako <code>index.html</code> a otevřít v prohlížeči – funguje i offline.</div>
+  </div>
+
+<script>
+(function(){
+  const STORAGE_KEY = 'hogwartsPointsV1';
+  const DEFAULT = {
+    goal: 150,
+    houses: [
+      { id:'gryf', name:'Nebelvír', color:'--gryf', points:50, emoji:'🦁' },
+      { id:'zmij', name:'Zmijozel', color:'--zmij', points:42, emoji:'🐍' },
+      { id:'havr', name:'Havraspár', color:'--havr', points:85, emoji:'🦅' },
+      { id:'mrzi', name:'Mrzimor', color:'--mrzi', points:75, emoji:'🦡' },
+    ]
+  };
+
+  // --- State ---
+  let state = load();
+  const grid = document.getElementById('grid');
+  const goalInput = document.getElementById('goal');
+  goalInput.value = state.goal;
+
+  function load(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(!raw) return structuredClone(DEFAULT);
+      const parsed = JSON.parse(raw);
+      // basic shape guard
+      if(!parsed.houses || !Array.isArray(parsed.houses)) throw new Error('bad');
+      return parsed;
+    }catch(e){
+      console.warn('Resetting storage due to parse error:', e);
+      return structuredClone(DEFAULT);
+    }
+  }
+  function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+
+  function percent(p){ return Math.max(0, Math.min(100, (state.goal>0? (p/state.goal*100):0))); }
+
+  function render(){
+    grid.innerHTML = '';
+    state.houses.forEach((h, idx)=>{
+      const card = document.createElement('div');
+      card.className = 'house';
+      card.dataset.id = h.id;
+      card.innerHTML = `
+        <div class="crest" style="background: var(${h.color});"><span>${h.emoji}</span></div>
+        <h3 style="margin:0">${h.name}</h3>
+        <div class="thermo" aria-label="${h.name} ukazatel">
+          <div class="fill" style="background: var(${h.color}); height:${percent(h.points)}%"></div>
+        </div>
+        <div class="points" aria-live="polite">${h.points} bodů</div>
+        <div class="controls">
+          <button data-delta="-5">−5</button>
+          <button data-delta="-1">−1</button>
+          <button data-delta="1">+1</button>
+          <button data-delta="5">+5</button>
+        </div>
+        <div class="meta">Vybráno: <kbd>${idx+1}</kbd></div>
+      `;
+      card.querySelectorAll('.controls button').forEach(btn=>{
+        btn.addEventListener('click', (e)=>{
+          changePoints(h.id, Number(e.currentTarget.dataset.delta));
+        });
+      });
+      // double-click name to rename
+      const nameEl = card.querySelector('h3');
+      nameEl.addEventListener('dblclick', ()=>{
+        const nn = prompt('Přejmenovat kolej/tým:', h.name);
+        if(nn && nn.trim()){ h.name = nn.trim(); save(); render(); }
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  function changePoints(id, delta){
+    const h = state.houses.find(x=>x.id===id);
+    if(!h) return;
+    h.points = Math.max(0, Math.min(9999, h.points + delta));
+    save();
+    render();
+  }
+
+  // keyboard shortcuts: 1–4 select, +/- add; shift for ±5
+  let activeIndex = 0;
+  document.addEventListener('keydown', (e)=>{
+    if(e.key>='1' && e.key<='9'){
+      const i = Number(e.key)-1;
+      if(i < state.houses.length){ activeIndex = i; flashSelect(); }
+    }
+    if(e.key==='+' || e.key==='=' || e.key==='Add'){
+      changePoints(state.houses[activeIndex].id, e.shiftKey? 5:1);
+    }
+    if(e.key==='-' || e.key==='Subtract'){
+      changePoints(state.houses[activeIndex].id, e.shiftKey? -5:-1);
+    }
+  });
+  function flashSelect(){
+    const cards = [...document.querySelectorAll('.house')];
+    cards.forEach((c,i)=>{
+      c.style.outline = i===activeIndex? '3px solid #7aa2ff' : 'none';
+      c.style.transition = 'outline 80ms ease-in-out';
+    });
+  }
+
+  // toolbar actions
+  document.getElementById('reset').addEventListener('click', ()=>{
+    if(confirm('Vynulovat body všech kolejí?')){
+      state.houses.forEach(h=>h.points=0); save(); render();
+    }
+  });
+  document.getElementById('shuffle').addEventListener('click', ()=>{
+    state.houses.sort(()=>Math.random()-0.5); save(); render();
+  });
+  document.getElementById('exportBtn').addEventListener('click', ()=>{
+    const blob = new Blob([JSON.stringify(state, null, 2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'bradavice-body.json'; a.click();
+    URL.revokeObjectURL(url);
+  });
+  document.getElementById('importFile').addEventListener('change', (e)=>{
+    const f = e.target.files && e.target.files[0];
+    if(!f) return;
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      try{
+        const data = JSON.parse(reader.result);
+        if(!data.houses) throw new Error('Neplatný soubor');
+        state = data; save(); render();
+      }catch(err){ alert('Soubor se nepodařilo načíst: '+err.message); }
+    };
+    reader.readAsText(f);
+  });
+  goalInput.addEventListener('change', ()=>{
+    const g = Number(goalInput.value||0);
+    state.goal = Math.max(1, g); save(); render();
+  });
+
+  // first paint
+  render();
+  flashSelect();
+})();
+</script>
+</body>
+</html>
